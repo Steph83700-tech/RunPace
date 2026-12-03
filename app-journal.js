@@ -47,7 +47,7 @@
             bs: cur.blocks.map(b => b.length),
             course: cur.course || null,
             reps: cur.rows.map(r => ({ n: r.n, dist: r.dist, asc: r.asc, desc: r.desc, dur: r.dur, speed: r.speed, pct: r.pct, hrEnd: r.hrEnd, hrMax: r.hrMax, hrRec: r.hrRec, drop: r.drop, spm: r.spm, step: r.step, watts: r.watts, vo: r.vo, gct: r.gct })),
-            reading: cur.reading, synth: cur.synth
+            vertical: cur.vertical || [], lapEdits: cur.lapEdits || {}, reading: cur.reading, synth: cur.synth
         };
     }
 
@@ -79,7 +79,7 @@
             list.innerHTML = all.map(e => `<div class="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2">` +
                 `<input type="checkbox" ${jSel.has(e.id) ? 'checked' : ''} onchange="jToggle('${e.id}')" class="w-4 h-4 accent-sky-500">` +
                 `<button type="button" onclick="jOpen('${e.id}')" class="flex-1 text-left"><div class="text-sm font-bold text-white">${esc(e.label)}</div>` +
-                `<div class="text-[11px] text-slate-400">${e.manual ? jDate(e.ts) + ' · ' + (e.minutes ? e.minutes + ' min · ' : '') + (e.rpe ? 'intensité ' + e.rpe + '/10' : 'séance notée à la main') : jDate(e.ts) + ' · ' + e.n + ' reps · ' + sFmt(e.m.dur, 1) + ' s · ' + sFmt(e.m.pct, 0) + ' % VMA'}</div></button></div>`).join('');
+                `<div class="text-[11px] text-slate-400">${e.manual ? jDate(e.ts) + ' · ' + (e.minutes ? e.minutes + ' min · ' : '') + (e.rpe ? 'intensité ' + e.rpe + '/10' : 'séance notée à la main') : jDate(e.ts) + ' · ' + e.n + ' reps plat · ' + (e.vertical?.length ? e.vertical.length + ' vert. · ' : '') + sFmt(e.m.dur, 1) + ' s · ' + sFmt(e.m.pct, 0) + ' % VMA'}</div></button></div>`).join('');
         }
         document.getElementById('j-sel-info').textContent = jSel.size + ' séance(s) cochée(s)';
         const types = Array.from(new Set(all.filter(e => !e.manual).map(e => e.label)));
@@ -131,7 +131,7 @@
             `<p class="text-xs text-slate-300 leading-relaxed">${esc(e.synth || '')}</p>` +
             `<ul class="space-y-1 text-xs text-slate-300 list-disc pl-4">${(e.reading || []).map(t => '<li>' + esc(t) + '</li>').join('')}</ul>` +
             (e.course && e.course.terrain ? `<h4 class="text-xs font-bold text-white">Relief</h4><div class="overflow-x-auto"><table class="w-full text-xs">${terrainHtml(e.course)}</table></div>` : '') +
-            `<div class="overflow-x-auto"><table class="w-full text-xs">${buildCmpHtml(reps, groups, grp, e.continuous)}</table></div>` +
+            (reps.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">${buildCmpHtml(reps, groups, grp, e.continuous)}</table></div>` : '') +
             `<div class="overflow-x-auto -mx-1"><table class="w-full text-xs text-slate-200 whitespace-nowrap"><thead><tr class="text-slate-400 text-[11px]">${heads.map(h => `<th class="px-2 py-1 text-left font-semibold">${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` +
             `<button type="button" onclick="jCopy('${e.id}')" class="text-xs text-slate-100 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mr-2">Copier pour l'IA</button><button type="button" onclick="jDelete('${e.id}')" class="text-xs text-rose-300 border border-rose-900 rounded-lg px-3 py-2">Supprimer cette séance</button><p id="j-copy-msg" class="text-xs text-emerald-400"></p>`;
         jShow('detail');

@@ -97,11 +97,12 @@
         reps.forEach(r => { if (r.exact) r.nom = Math.max(10, Math.round(r.gpsDist)); });
     }
 
-    function analyseFit(fit) {
+    function analyseFit(fit, edits = {}) {
         const laps = fit.laps.slice().sort((a, b) => (a[254] || 0) - (b[254] || 0));
         const recs = fit.records.filter(r => r[253] !== undefined).sort((a, b) => a[253] - b[253]);
         const hasIntensity = laps.some(l => l[23] !== undefined);
-        const info = laps.map(l => ({
+        const info = laps.map((l, i) => ({
+            id: i + 1,
             lap: l, start: l[2], dur: (l[7] || 0) / 1000, dist: (l[9] || 0) / 100,
             speed: l[110] !== undefined ? l[110] / 1000 : null
         }));
@@ -117,6 +118,15 @@
         }
         // dernier recours (tours automatiques, course continue) : tous les tours sauf échauffement, retour au calme, récupération
         if (!repLaps.length) repLaps = info.filter(x => x.dur > 30 && ![1, 2, 3, 4].includes(x.lap[23]));
+        // Garmin reste la référence initiale ; un effort rapide en récupération peut être récupéré.
+        const ref = repLaps.map(x => x.dist / x.dur).sort((a,b) => a-b);
+        const median = ref[Math.floor(ref.length / 2)];
+        const autoFast = info.filter(x => [3,4].includes(x.lap[23]) && x.lap[24] === 0 && x.dur >= 15 && x.dist >= 100 && median && x.dist / x.dur >= 0.85 * median);
+        const defaults = new Set(repLaps.concat(autoFast).map(x => x.id));
+        const allLaps = info.map(x => ({ ...x, suggested: autoFast.includes(x) ? 'Effort rapide récupéré' : ([3,4].includes(x.lap[23]) && x.lap[24] === 0 && x.dist < 100 && x.dur >= 5 && (x.lap[21] || 0) >= 2 ? 'Exercice vertical possible' : ''), kind: edits[x.id] || (defaults.has(x.id) ? (x.lap[24] === 1 ? 'gps' : 'flat') : 'exclude') }));
+        repLaps = allLaps.filter(x => x.kind === 'flat' || x.kind === 'gps');
+        const verticalLaps = allLaps.filter(x => x.kind === 'stairs' || x.kind === 'hill');
+        const vertical = verticalLaps.map((x,i) => ({ id:x.id, kind:x.kind, dur:x.dur, dist:x.dist, start:x.start, asc:x.lap[21] ?? null, desc:x.lap[22] ?? null, hr:x.lap[15] ?? null, hrMax:x.lap[16] ?? null, watts:x.lap[19] ?? null, recDur: verticalLaps[i+1] && !repLaps.some(y => y.start > x.start && y.start < verticalLaps[i+1].start) ? Math.max(0, verticalLaps[i+1].start-x.start-x.dur) : null }));
         const reps = repLaps.map((x, i) => {
             const t0 = x.start, t1 = x.start + Math.ceil(x.dur);
             const rr = recs.filter(r => r[253] >= t0 && r[253] <= t1);
@@ -125,7 +135,7 @@
             const spm = sMean(rr.filter(r => r[4] !== undefined).map(r => 2 * (r[4] + (r[53] || 0) / 128)));
             const wattsRec = sMean(rr.map(r => r[7]));
             return {
-                n: i + 1, start: x.start, dur: x.dur, gpsDist: x.dist, trig: x.lap[24], exact: x.lap[24] === 2 || x.lap[24] === 7,
+                n: i + 1, lapId: x.id, gpsMode: x.kind === 'gps' || (!edits[x.id] && x.lap[24] === 1), start: x.start, dur: x.dur, gpsDist: x.dist, trig: x.lap[24], exact: x.lap[24] === 2 || x.lap[24] === 7,
                 hr: x.lap[15] !== undefined ? x.lap[15] : sMean(hrs), hrEnd: sMean(last),
                 hrMax: x.lap[16] !== undefined ? x.lap[16] : (hrs.length ? Math.max(...hrs.filter(v => v !== undefined)) : null),
                 spm, watts: x.lap[19] !== undefined ? x.lap[19] : wattsRec,
@@ -142,9 +152,10 @@
             const last = reps[reps.length - 1], others = reps.slice(0, -1);
             const sib = others.filter(r => Math.abs(r.gpsDist - last.gpsDist) <= 0.25 * last.gpsDist).length;
             const sorted = others.map(r => r.gpsDist).sort((a, b) => a - b), med = sorted[Math.floor(sorted.length / 2)];
-            if (last.trig === 7 && !sib && last.gpsDist < 0.6 * med) { dropped = { dist: Math.round(last.gpsDist), dur: last.dur }; reps.pop(); }
+            if (!edits[last.lapId] && last.trig === 7 && !sib && last.gpsDist < 0.6 * med) { dropped = { dist: Math.round(last.gpsDist), dur: last.dur }; reps.pop(); }
         }
-        assignNominal(reps);
+        assignNominal(reps.filter(r => !r.gpsMode));
+        reps.filter(r => r.gpsMode).forEach(r => { r.nom = Math.round(r.gpsDist); });
 
         // coupures entre répétitions (secondes)
         const gaps = reps.slice(1).map((r, i) => r.start - (reps[i].start + reps[i].dur));
@@ -186,16 +197,16 @@
         } else if (compound) {
             blocks = series;
         } else {
-            // blocs : une coupure nettement plus longue que la récupération habituelle (plus de 100 s et plus de 1,5 × la médiane)
+            // blocs : une coupure nettement plus longue que la récupération habituelle
             const sorted = real.slice().sort((a, b) => a - b);
             const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
             blocks = [];
             reps.forEach((r, i) => {
-                if (i === 0 || gaps[i - 1] > Math.max(100, 1.5 * med)) blocks.push([]);
+                if (i === 0 || gaps[i - 1] > Math.max(100, 1.8 * med)) blocks.push([]);
                 blocks[blocks.length - 1].push(r);
             });
         }
-        return { reps, blocks, compound: compound && !continuous, continuous, dropped, course: continuous ? computeCourse(reps, recs) : null, hasIntensity, grp: continuous ? 'Moitié' : (compound ? 'Série' : 'Bloc') };
+        return { allLaps, vertical, reps, blocks, compound: compound && !continuous, continuous, dropped, course: continuous ? computeCourse(reps, recs) : null, hasIntensity, grp: continuous ? 'Moitié' : (compound ? 'Série' : 'Bloc') };
     }
 
     function repMetrics(r, dist, vma) {
@@ -216,7 +227,9 @@
             if (head[0] === 0x50 && head[1] === 0x4B) buf = await fitFromZip(buf);
             const fit = fitDecode(buf);
             const res = analyseFit(fit);
-            if (!res.reps.length) throw new Error('Aucune répétition détectée. Utilise le bouton « lap » à chaque répétition sur la montre.');
+            if (!res.allLaps.length) throw new Error('Aucun tour dans ce fichier.');
+            seanceState.fit = fit; seanceState.edits = {};
+            renderLapEditor(res);
             seanceState.data = res; seanceState.fileName = file.name;
             document.getElementById('seance-label').dataset.touched = '';
             document.getElementById('seance-dist').value = '';
@@ -225,6 +238,8 @@
             status.className = 'text-xs text-emerald-400';
             renderSeance();
         } catch (e) {
+            seanceState.cur = null; seanceState.fit = null; seanceState.data = null;
+            document.getElementById('lap-editor').classList.add('hidden');
             status.textContent = e.message || 'Fichier illisible.';
             status.className = 'text-xs text-rose-400';
             document.getElementById('seance-result').classList.add('hidden');
@@ -319,9 +334,16 @@
     function renderSeance() {
         const res = seanceState.data;
         if (!res) return;
+        renderVertical(res);
+        if (!res.reps.length) {
+            seanceState.cur = res.vertical.length ? {rows:[],blocks:[],dist:0,dtxt:'Exercices verticaux',grp:'Bloc',reading:res.vertical.map(verticalLine),synth:verticalSummary(res.vertical),autoLabel:'Escaliers / côtes',start:res.allLaps[0].start,vertical:res.vertical,lapEdits:{...seanceState.edits}} : null;
+            if (seanceState.cur) document.getElementById('seance-label').value = seanceState.cur.autoLabel;
+            document.getElementById('seance-result').classList.add('hidden');
+            return;
+        }
         const vma = profile.vma;
         const over = res.continuous ? NaN : parseFloat(document.getElementById('seance-dist').value);
-        const rows = res.reps.map(r => { const d = over > 0 ? over : r.nom; return Object.assign({}, r, { dist: d }, repMetrics(r, d, vma)); });
+        const rows = res.reps.map(r => { const d = over > 0 && !r.gpsMode ? over : r.nom; return Object.assign({}, r, { dist: d }, repMetrics(r, d, vma)); });
         const blocks = [];
         let k = 0;
         const contSplit = !!res.continuous && document.getElementById('seance-split').checked;
@@ -334,6 +356,7 @@
             (res.dropped ? ' Dernier tour incomplet (' + res.dropped.dist + ' m) ignoré.' : '') +
             (over > 0 ? '' : ' Les vitesses sont calculées avec ces distances et le temps de chaque tour, plus fiable que le GPS sur piste. Saisis une distance pour la forcer.');
 
+        if (rows.some(r => r.gpsMode)) document.getElementById('seance-dist-info').textContent += ' Tours en temps / GPS : distance GPS conservée, même avec distance forcée.';
         document.getElementById('seance-dist-wrap').classList.toggle('hidden', cont);
         document.getElementById('seance-table-title').textContent = cont ? 'Détail par tour' : 'Détail par répétition';
         if (cont) document.getElementById('seance-dist-info').textContent = 'Course continue : tours de la montre (' + distText(rows) + '). Les distances sont celles relevées par la montre.' + (res.course && res.course.asc !== null ? '' : ' Pas de dénivelé dans ce fichier.');
@@ -386,9 +409,10 @@
         tcard.classList.toggle('hidden', !tHtml);
         document.getElementById('seance-terrain').innerHTML = tHtml;
 
-        const reading = buildReading(rows, blocks, res), synth = buildSynth(rows, blocks, res);
+        const reading = buildReading(rows, blocks, res), synth = buildSynth(rows, blocks, res) + (res.vertical.length ? ' | ' + verticalSummary(res.vertical) : '');
+        if (res.vertical.length) reading.push(...res.vertical.map(verticalLine));
         const autoLabel = autoLabelFor(rows, blocks, res);
-        seanceState.cur = { rows, blocks, dist: multi ? 0 : dl[0], dtxt: distText(rows), grp, compound: !!res.compound, continuous: !!res.continuous, course: res.course || null, reading, synth, autoLabel, start: res.reps[0].start };
+        seanceState.cur = { rows, blocks, dist: multi ? 0 : dl[0], dtxt: distText(rows), grp, compound: !!res.compound, continuous: !!res.continuous, course: res.course || null, reading, synth, autoLabel, start: res.reps[0].start, vertical: res.vertical, lapEdits: {...seanceState.edits} };
         const lab = document.getElementById('seance-label');
         if (!lab.dataset.touched) lab.value = autoLabel;
         document.getElementById('seance-journal-msg').textContent = '';
@@ -596,4 +620,35 @@
         } else if (navigator.clipboard) {
             navigator.clipboard.writeText(txt).then(() => { msg.textContent = '✓ Texte copié.'; }).catch(() => { msg.textContent = 'Copie impossible.'; });
         }
+    }
+
+    const LAP_KINDS = {flat:'Effort plat (distance piste)', gps:'Effort plat (GPS)', stairs:'Escaliers', hill:'Côte', recovery:'Récupération', warmup:'Échauffement', cooldown:'Retour au calme', exclude:'Non retenu'};
+    function renderLapEditor(res) {
+        const el = document.getElementById('lap-editor');
+        el.classList.remove('hidden');
+        document.getElementById('lap-list').innerHTML = res.allLaps.map(x => `<tr class="border-t border-slate-800"><td class="p-2">${x.id}</td><td class="p-2">${sTime(x.dur)}<br>${Math.round(x.dist)} m</td><td class="p-2">+${sFmt(x.lap[21])}/−${sFmt(x.lap[22])}<br>FC ${sFmt(x.lap[15])}</td><td class="p-2">${({0:'Actif',1:'Repos',2:'Échauff.',3:'Retour au calme',4:'Récup.',5:'Intervalle'})[x.lap[23]] || '–'}<br>${x.suggested}</td><td class="p-2"><select aria-label="Classification LAP ${x.id}" class="bg-slate-950 text-white rounded p-1" onchange="editLap(${x.id},this.value)">${Object.entries(LAP_KINDS).map(([k,v])=>`<option value="${k}" ${x.kind===k?'selected':''}>${v}</option>`).join('')}</select></td></tr>`).join('');
+    }
+    function editLap(id, kind) {
+        if (!seanceState.fit || !Object.hasOwn(LAP_KINDS,kind)) return;
+        seanceState.edits[id] = kind;
+        refreshLapAnalysis();
+    }
+    function resetLapEdits() { seanceState.edits = {}; refreshLapAnalysis(); }
+    function refreshLapAnalysis() {
+        if (!seanceState.fit) return;
+        const res = seanceState.data = analyseFit(seanceState.fit,seanceState.edits);
+        renderLapEditor(res); renderSeance();
+        document.getElementById('seance-status').textContent = `${res.reps.length} tours sur le plat · ${res.vertical.length} exercices verticaux retenus`;
+    }
+    function verticalLine(r) { return `LAP ${r.id} : ${r.kind === 'stairs' ? 'escaliers' : 'côte'}, ${sTime(r.dur)}, D+ ${sFmt(r.asc)} m / D− ${sFmt(r.desc)} m, FC moy/max ${sFmt(r.hr)}/${sFmt(r.hrMax)} bpm, ${sFmt(r.watts)} W, intervalle suivant ${sTime(r.recDur)}.`; }
+    function verticalSummary(v) {
+        const sum = k => v.every(r=>r[k]!=null) ? v.reduce((a,r)=>a+r[k],0) : null;
+        return `${v.length} exercices verticaux : ${sTime(sum('dur'))}, D+ ${sFmt(sum('asc'))} m / D− ${sFmt(sum('desc'))} m.`;
+    }
+    function renderVertical(res) {
+        const v = res.vertical, el = document.getElementById('vertical-card');
+        el.classList.toggle('hidden',!v.length);
+        document.getElementById('vertical-only-save').classList.toggle('hidden',!!res.reps.length || !v.length);
+        document.getElementById('vertical-summary').textContent = verticalSummary(v);
+        document.getElementById('vertical-body').innerHTML = v.map(r=>`<tr class="border-t border-slate-800"><td class="p-2">${r.id} · ${r.kind==='stairs'?'Escaliers':'Côte'}</td><td>${sTime(r.dur)}</td><td>${sFmt(r.asc)}/${sFmt(r.desc)}</td><td>${sFmt(r.hr)}/${sFmt(r.hrMax)}</td><td>${sFmt(r.watts)}</td><td>${sTime(r.recDur)}</td></tr>`).join('');
     }

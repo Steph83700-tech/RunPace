@@ -487,6 +487,17 @@
                 </label>
                 <p id="seance-status" class="text-xs text-slate-400"></p>
             </div>
+            <details id="lap-editor" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <summary class="font-bold text-white cursor-pointer">Modifier les LAP / exercices</summary>
+                <p class="text-xs text-slate-400 my-2">Tous les tours sont conservés. Les suggestions verticales sont à confirmer. Un exercice peut comprendre des montées et des descentes.</p>
+                <button type="button" onclick="resetLapEdits()" class="text-sky-300 text-sm mb-2">Rétablir la détection automatique</button>
+                <div class="overflow-x-auto"><table class="text-xs whitespace-nowrap w-full"><thead><tr><th>LAP</th><th>Temps / GPS</th><th>D+/D− (m)</th><th>Garmin / suggestion</th><th>Classification</th></tr></thead><tbody id="lap-list"></tbody></table></div>
+            </details>
+            <div id="vertical-card" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+                <h3 class="font-bold text-white">Exercices en côte et escaliers</h3><p id="vertical-summary" class="text-sm text-sky-300"></p>
+                <div class="overflow-x-auto"><table class="text-xs whitespace-nowrap w-full"><thead><tr><th>LAP / type</th><th>Temps</th><th>D+/D− m</th><th>FC moy/max</th><th>W</th><th>Intervalle suivant</th></tr></thead><tbody id="vertical-body"></tbody></table></div>
+                <p class="text-xs text-slate-400">Sans comparaison VMA ni jugement de régularité. Le dénivelé est une estimation. L’intervalle suivant peut inclure plusieurs phases.</p><div id="vertical-only-save" class="hidden"><button type="button" class="text-sky-300" onclick="addToJournal(); document.getElementById('vertical-save-msg').textContent=document.getElementById('seance-journal-msg').textContent">Ajouter au carnet</button> · <button type="button" class="text-sky-300" onclick="copyText(entryText(buildEntry()),document.getElementById('vertical-save-msg'))">Copier pour l’IA</button><p id="vertical-save-msg" class="text-xs"></p></div>
+            </div>
             <div id="seance-result" class="hidden space-y-5">
                 <div id="seance-summary" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
                 <div id="seance-course-card" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
