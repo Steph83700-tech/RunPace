@@ -69,6 +69,7 @@
              ONGLET 1 : PROFIL COUREUR (VMA, POIDS, FC, PUISSANCE & CÔTES)
              =============================================================== -->
         <section id="tab-profil" class="tab-panel space-y-5">
+<div class="flex items-center justify-between text-xs text-slate-400"><span>Version V13</span><button id="rp-update" type="button" class="text-sky-400">Vérifier la mise à jour</button></div><p id="rp-update-status" role="status" class="text-xs text-slate-400"></p>
             <div class="flex items-center justify-between">
                 <div>
                     <h2 class="text-xl font-bold text-white">Profil Physiologique</h2>
@@ -632,11 +633,14 @@
             </div>
         </section>
 
-    </main>
+    <section id="tab-training" class="tab-panel hidden space-y-4">
+<h2 class="text-xl font-bold">Entraînements</h2><p class="text-sm text-slate-400">Préparer une séance · VMA : <span id="rp-vma"></span></p>
+<div class="rp-row"><button data-action="new">Nouvelle séance</button><button data-action="add">+ Ajouter un bloc</button></div><div id="rp-editor"></div><button data-action="add" class="rp-wide">+ Ajouter un bloc</button><div class="rp-block"><strong>Profil de séance</strong><div id="rp-chart" class="rp-chart"></div><p id="rp-summary"></p><small>Les objectifs LAP restent indicatifs. Les phases libres sans cible ne sont pas estimées.</small></div><div class="rp-row"><button data-action="save">Enregistrer</button><button data-action="export">Exporter JSON</button></div><p id="rp-status" role="status"></p><h3 class="font-bold">Bibliothèque personnelle</h3><div id="rp-library"></div><button data-action="backup">Exporter la bibliothèque</button><small class="block">Export technique : pas encore de transfert Garmin.</small></section>
+</main>
 
     <!-- BARRE DE NAVIGATION MOBILE INFÉRIEURE (TACTILE) -->
     <nav class="fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur-lg border-t border-slate-800 z-40">
-        <div class="max-w-4xl mx-auto grid grid-cols-5 h-16">
+        <div class="max-w-4xl mx-auto grid grid-cols-6 h-16">
             <button type="button" onclick="openTab('tab-profil', this)" class="nav-btn active flex flex-col items-center justify-center gap-1 text-sky-400 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -655,6 +659,7 @@
                 </svg>
                 <span class="text-[11px] font-semibold">Fractionné</span>
             </button>
+            <button type="button" onclick="openTab('tab-training', this)" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 transition"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span class="text-[10px] font-semibold">Entraîn.</span></button>
             <button type="button" onclick="openTab('tab-seance', this)" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
@@ -798,11 +803,17 @@
 <script src="app-seance.js"></script>
 <script src="app-journal.js"></script>
 <script src="app-main.js"></script>
+<script src="app-training.js"></script>
 <script>
     // Mode hors ligne : le service worker garde l'appli en mémoire après la première ouverture
     if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-            navigator.serviceWorker.register('sw.js').catch(function () {});
+            navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(reg => {
+                const status = document.getElementById('rp-update-status');
+                let changed = false;
+                navigator.serviceWorker.addEventListener('controllerchange', () => { changed = true; status.textContent = 'Mise à jour prête : enregistre ton travail puis recharge l’application.'; });
+                document.getElementById('rp-update').onclick = async () => { if(changed){location.reload();return;} try { await reg.update(); if(!changed)status.textContent = reg.installing ? 'Installation en cours…' : 'Vérification terminée. Si une mise à jour arrive, elle sera signalée ici.'; } catch(e){status.textContent='Vérification impossible. Vérifie la connexion.';} };
+            }).catch(function () {document.getElementById('rp-update-status').textContent='Cache hors ligne indisponible.';});
         });
     }
 </script>

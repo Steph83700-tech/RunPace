@@ -82,3 +82,14 @@
                 padding: 4px 5px;
             }
         }
+/* V13 — créateur d'entraînements */
+#tab-training .rp-block,#tab-training .rp-phase{border:1px solid #334155;border-radius:12px;padding:12px;margin:10px 0;background:#0f172a;min-width:0}
+#tab-training .rp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#tab-training .rp-field{display:block;font-size:12px;color:#cbd5e1;margin:8px 0;min-width:0}
+#tab-training .rp-input{display:block;width:100%;min-width:0;background:#1e293b;color:#f1f5f9;border:1px solid #475569;border-radius:7px;padding:9px;font-size:16px;box-sizing:border-box}
+#tab-training .rp-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#tab-training button{background:#1e293b;color:#7dd3fc;border:1px solid #475569;border-radius:8px;padding:9px 12px;font-size:13px}
+#tab-training button:disabled{opacity:.35}#tab-training .rp-wide{width:100%}
+#tab-training .rp-check{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0}
+#tab-training small,#tab-training .rp-metric{display:block;color:#94a3b8;font-size:12px;margin:6px 0}
+#tab-training .rp-chart{display:flex;align-items:flex-end;gap:2px;height:40px;overflow:hidden;margin:10px 0}

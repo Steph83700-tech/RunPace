@@ -19,6 +19,7 @@
             activeButton.classList.add('text-sky-400', 'active');
         }
         if (tabId === 'tab-seance') renderSeance();
+        if (tabId === 'tab-training') RPTraining.refresh();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
