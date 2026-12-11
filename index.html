@@ -69,7 +69,7 @@
              ONGLET 1 : PROFIL COUREUR (VMA, POIDS, FC, PUISSANCE & CÔTES)
              =============================================================== -->
         <section id="tab-profil" class="tab-panel space-y-5">
-<div class="flex items-center justify-between text-xs text-slate-400"><span>Version V13</span><button id="rp-update" type="button" class="text-sky-400">Vérifier la mise à jour</button></div><p id="rp-update-status" role="status" class="text-xs text-slate-400"></p>
+<div class="flex items-center justify-between text-xs text-slate-400"><span>Version V13.1</span><button id="rp-update" type="button" class="text-sky-400">Vérifier la mise à jour</button></div><p id="rp-update-status" role="status" class="text-xs text-slate-400"></p>
             <div class="flex items-center justify-between">
                 <div>
                     <h2 class="text-xl font-bold text-white">Profil Physiologique</h2>
@@ -516,7 +516,7 @@
                         <input id="seance-dist" type="number" inputmode="numeric" min="50" step="50" value="" placeholder="auto" oninput="renderSeance()" class="w-24 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-right font-mono text-white">
                     </label>
                     <p id="seance-dist-info" class="text-[11px] text-slate-500"></p>
-                    <h3 id="seance-table-title" class="text-sm font-bold text-white">Détail par répétition</h3>
+                    <div id="block-tools" class="space-y-2"><button type="button" onclick="openBlockEditor()" class="bg-slate-800 rounded-lg p-2 text-sky-300">Organiser les blocs</button> <button type="button" onclick="resetBlockPlan()" class="text-xs text-slate-400">Découpage auto</button><p id="block-status" class="text-xs text-slate-400"></p><div id="block-editor" class="hidden space-y-2"><div id="block-fields" class="space-y-2"></div><button type="button" onclick="addBlockDraft()" class="text-sky-300">+ Ajouter un bloc</button><p id="block-count" class="text-xs"></p><button id="block-apply" type="button" onclick="applyBlockDraft()" class="bg-sky-700 rounded p-2 disabled:opacity-40">Appliquer</button></div><p class="text-xs text-slate-400">Appuie sur une distance dans le tableau pour la corriger individuellement. Modifier la sélection des LAP réinitialise les blocs.</p></div><h3 id="seance-table-title" class="text-sm font-bold text-white">Détail par répétition</h3>
                     <div class="overflow-x-auto -mx-1">
                         <table class="w-full text-xs text-slate-200 whitespace-nowrap">
                             <thead><tr class="text-slate-400 text-[11px]">
@@ -530,7 +530,7 @@
                 </div>
                 <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
                     <h3 class="text-sm font-bold text-white">Comparaison des blocs</h3>
-                    <div class="overflow-x-auto"><table id="seance-cmp" class="w-full text-xs"></table></div>
+                    <div class="overflow-x-auto"><table id="seance-cmp" class="w-full text-xs"></table></div><div id="block-extra" class="space-y-2"></div>
                 </div>
                 <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
                     <div><h3 class="text-sm font-bold text-white mb-1">% VMA par répétition</h3><div id="seance-chart-pct"></div></div>

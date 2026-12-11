@@ -228,7 +228,7 @@
             const fit = fitDecode(buf);
             const res = analyseFit(fit);
             if (!res.allLaps.length) throw new Error('Aucun tour dans ce fichier.');
-            seanceState.fit = fit; seanceState.edits = {};
+            seanceState.fit = fit; seanceState.edits = {}; seanceState.customBlocks = null; seanceState.distEdits = {};
             renderLapEditor(res);
             seanceState.data = res; seanceState.fileName = file.name;
             document.getElementById('seance-label').dataset.touched = '';
@@ -306,11 +306,11 @@
         ['Oscillation verticale (mm)', 'vo', 0], ['Contact au sol (ms)', 'gct', 0]
     ];
     // Tableau de comparaison des blocs (ou des séries) ; si les distances diffèrent, une section par distance
-    function buildCmpHtml(rows, blocks, grp, single) {
+    function buildCmpHtml(rows, blocks, grp, single, names) {
         const dl = distList(rows), multi = dl.length > 1 && !single, nb = blocks.length;
         const th = 'px-2 py-1.5 text-right font-semibold';
         let html = `<tr class="text-slate-400 text-[11px]"><th class="px-2 py-1.5 text-left font-semibold">Moyenne</th>` +
-            blocks.map((_, i) => `<th class="${th}">${single && nb === 1 ? 'Course' : grp + ' ' + (i + 1)}</th>`).join('') +
+            blocks.map((_, i) => `<th class="${th}">${single && nb === 1 ? 'Course' : esc(names?.[i] || grp + ' ' + (i + 1))}</th>`).join('') +
             (nb >= 2 ? `<th class="${th}">${nb === 2 ? 'Écart' : 'Dern.−1er'}</th>` : '') + '</tr>';
         const cols = nb + 1 + (nb >= 2 ? 1 : 0);
         (multi ? dl : [null]).forEach(d => {
@@ -343,13 +343,22 @@
         }
         const vma = profile.vma;
         const over = res.continuous ? NaN : parseFloat(document.getElementById('seance-dist').value);
-        const rows = res.reps.map(r => { const d = over > 0 && !r.gpsMode ? over : r.nom; return Object.assign({}, r, { dist: d }, repMetrics(r, d, vma)); });
+        const rows = res.reps.map(r => { const d = seanceState.distEdits?.[r.lapId] || (over > 0 && !r.gpsMode ? over : r.nom); return Object.assign({}, r, { dist: d }, repMetrics(r, d, vma)); });
         const blocks = [];
         let k = 0;
         const contSplit = !!res.continuous && document.getElementById('seance-split').checked;
         if (res.continuous && !contSplit) blocks.push(rows.slice());
         else res.blocks.forEach(b => { blocks.push(rows.slice(k, k + b.length)); k += b.length; });
-        const grp = res.grp, cont = !!res.continuous;
+        const cont = !!res.continuous;
+        const custom = !cont && validBlockPlan(seanceState.customBlocks, rows.length);
+        if (custom) { blocks.length = 0; let offset = 0; seanceState.customBlocks.forEach(b => { blocks.push(rows.slice(offset, offset + b.n)); offset += b.n; }); }
+        const names = custom ? seanceState.customBlocks.map(b => b.name) : null;
+        const grp = custom ? 'Bloc' : res.grp;
+        const analysisRes = custom ? {...res, grp, compound:false} : res;
+        document.getElementById('block-tools').classList.toggle('hidden', cont);
+        document.getElementById('block-status').textContent = custom ? 'Blocs personnalisés : ' + names.join(' / ') : 'Découpage automatique';
+        document.getElementById('block-editor').classList.add('hidden');
+        document.getElementById('block-extra').innerHTML = custom ? blockStatsHtml(blocks,names) : '';
         document.getElementById('seance-split-wrap').classList.toggle('hidden', !cont);
         const dl = distList(rows), multi = dl.length > 1 && !cont;
         document.getElementById('seance-dist-info').textContent = (over > 0 ? 'Distance forcée : ' : 'Distances retenues : ') + distText(rows) + (over > 0 ? '' : ' (déduites des tours)') + '.' +
@@ -363,9 +372,9 @@
         // tableau des répétitions
         let html = '';
         blocks.forEach((b, bi) => {
-            if (blocks.length > 1) html += `<tr class="bg-slate-800/60"><td colspan="14" class="px-2 py-1 text-[11px] font-bold text-sky-300">${grp} ${bi + 1}</td></tr>`;
+            if (blocks.length > 1) html += `<tr class="bg-slate-800/60"><td colspan="14" class="px-2 py-1 text-[11px] font-bold text-sky-300">${esc(names?.[bi] || grp + " " + (bi + 1))}</td></tr>`;
             b.forEach(r => {
-                html += `<tr class="border-t border-slate-800"><td class="px-2 py-1.5 text-slate-400">${r.n}</td><td class="px-2 py-1.5 font-mono">${r.dist}</td>` +
+                html += `<tr class="border-t border-slate-800"><td class="px-2 py-1.5 text-slate-400">${r.n}</td><td class="px-2 py-1.5 font-mono">${cont ? r.dist : `<button type="button" class="underline decoration-dotted" onclick="editRepDistance(${r.lapId})">${r.dist}</button>`}</td>` +
                     `<td class="px-2 py-1.5 font-mono font-bold text-white">${sTime(r.dur)}</td>` +
                     `<td class="px-2 py-1.5 font-mono">${sFmt(r.speed, 1)}</td><td class="px-2 py-1.5 font-mono">${sFmt(r.pct, 0)}%</td>` +
                     `<td class="px-2 py-1.5 font-mono">${sFmt(r.hrEnd, 0)}</td><td class="px-2 py-1.5 font-mono">${sFmt(r.hrMax, 0)}</td><td class="px-2 py-1.5 font-mono">${sFmt(r.hrRec, 0)}</td>` +
@@ -377,7 +386,7 @@
         document.getElementById('seance-tbody').innerHTML = html;
 
         // comparaison des blocs / séries
-        document.getElementById('seance-cmp').innerHTML = buildCmpHtml(rows, blocks, grp, cont);
+        document.getElementById('seance-cmp').innerHTML = buildCmpHtml(rows, blocks, grp, cont, names);
 
         // graphiques
         const colors = rows.map(r => ['#38bdf8', '#f59e0b', '#a78bfa', '#34d399'][blocks.findIndex(b => b.includes(r)) % 4]);
@@ -409,10 +418,10 @@
         tcard.classList.toggle('hidden', !tHtml);
         document.getElementById('seance-terrain').innerHTML = tHtml;
 
-        const reading = buildReading(rows, blocks, res), synth = buildSynth(rows, blocks, res) + (res.vertical.length ? ' | ' + verticalSummary(res.vertical) : '');
+        const reading = buildReading(rows, blocks, analysisRes), synth = buildSynth(rows, blocks, analysisRes) + (res.vertical.length ? ' | ' + verticalSummary(res.vertical) : '');
         if (res.vertical.length) reading.push(...res.vertical.map(verticalLine));
         const autoLabel = autoLabelFor(rows, blocks, res);
-        seanceState.cur = { rows, blocks, dist: multi ? 0 : dl[0], dtxt: distText(rows), grp, compound: !!res.compound, continuous: !!res.continuous, course: res.course || null, reading, synth, autoLabel, start: res.reps[0].start, vertical: res.vertical, lapEdits: {...seanceState.edits} };
+        seanceState.cur = { rows, blocks, dist: multi ? 0 : dl[0], dtxt: distText(rows), grp, blockNames:names, compound: !!analysisRes.compound, continuous: !!res.continuous, course: res.course || null, reading, synth, autoLabel, start: res.reps[0].start, vertical: res.vertical, lapEdits: {...seanceState.edits} };
         const lab = document.getElementById('seance-label');
         if (!lab.dataset.touched) lab.value = autoLabel;
         document.getElementById('seance-journal-msg').textContent = '';
@@ -636,7 +645,9 @@
     function resetLapEdits() { seanceState.edits = {}; refreshLapAnalysis(); }
     function refreshLapAnalysis() {
         if (!seanceState.fit) return;
+        const oldIds = seanceState.data.reps.map(r=>r.lapId).join();
         const res = seanceState.data = analyseFit(seanceState.fit,seanceState.edits);
+        if (oldIds !== res.reps.map(r=>r.lapId).join()) seanceState.customBlocks = null;
         renderLapEditor(res); renderSeance();
         document.getElementById('seance-status').textContent = `${res.reps.length} tours sur le plat · ${res.vertical.length} exercices verticaux retenus`;
     }
@@ -651,4 +662,33 @@
         document.getElementById('vertical-only-save').classList.toggle('hidden',!!res.reps.length || !v.length);
         document.getElementById('vertical-summary').textContent = verticalSummary(v);
         document.getElementById('vertical-body').innerHTML = v.map(r=>`<tr class="border-t border-slate-800"><td class="p-2">${r.id} · ${r.kind==='stairs'?'Escaliers':'Côte'}</td><td>${sTime(r.dur)}</td><td>${sFmt(r.asc)}/${sFmt(r.desc)}</td><td>${sFmt(r.hr)}/${sFmt(r.hrMax)}</td><td>${sFmt(r.watts)}</td><td>${sTime(r.recDur)}</td></tr>`).join('');
+    }
+
+    // V13.1 — blocs contigus indépendants des récupérations.
+    function validBlockPlan(plan, count) {
+        return Array.isArray(plan) && plan.length > 0 && plan.every(b=>Number.isInteger(b.n)&&b.n>0&&typeof b.name==='string') && plan.reduce((a,b)=>a+b.n,0)===count;
+    }
+    let blockDraft = [];
+    function openBlockEditor() {
+        const cur=seanceState.cur; if(!cur || cur.continuous) return;
+        blockDraft = (seanceState.customBlocks || cur.blocks.map((b,i)=>({n:b.length,name:'Bloc '+(i+1)}))).map(b=>({...b}));
+        drawBlockEditor(); document.getElementById('block-editor').classList.remove('hidden');
+    }
+    function drawBlockEditor() {
+        document.getElementById('block-fields').innerHTML=blockDraft.map((b,i)=>`<div class="flex gap-2 items-center"><input aria-label="Nom du bloc ${i+1}" class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded p-2" maxlength="60" value="${esc(b.name)}" oninput="blockDraft[${i}].name=this.value"><input aria-label="Nombre de répétitions du bloc ${i+1}" type="number" min="1" step="1" class="w-16 bg-slate-950 border border-slate-700 rounded p-2" value="${b.n}" oninput="blockDraft[${i}].n=Number(this.value); updateBlockCount()"><button type="button" onclick="blockDraft.splice(${i},1);drawBlockEditor()" aria-label="Supprimer le bloc ${i+1}">✕</button></div>`).join(''); updateBlockCount();
+    }
+    function updateBlockCount() {
+        const n=seanceState.cur.rows.length, sum=blockDraft.reduce((a,b)=>a+b.n,0);
+        document.getElementById('block-count').textContent=`${sum} / ${n} répétitions affectées`;
+        document.getElementById('block-apply').disabled=!validBlockPlan(blockDraft,n);
+    }
+    function addBlockDraft(){blockDraft.push({name:'Bloc '+(blockDraft.length+1),n:Math.max(1,seanceState.cur.rows.length-blockDraft.reduce((a,b)=>a+b.n,0))});drawBlockEditor();}
+    function applyBlockDraft(){if(!validBlockPlan(blockDraft,seanceState.cur.rows.length))return;seanceState.customBlocks=blockDraft.map((b,i)=>({n:b.n,name:b.name.trim()||'Bloc '+(i+1)}));renderSeance();}
+    function resetBlockPlan(){seanceState.customBlocks=null;renderSeance();}
+    function editRepDistance(id){const r=seanceState.cur.rows.find(r=>r.lapId===id);if(!r)return;const v=prompt('Distance réelle en mètres (vide = automatique). GPS : '+r.gpsDist.toFixed(1)+' m',String(seanceState.distEdits?.[id]||r.dist));if(v===null)return;const d=Number(v);if(v.trim() && (!Number.isFinite(d)||d<=0)){alert('Distance positive requise.');return;}seanceState.distEdits ||= {};if(v.trim())seanceState.distEdits[id]=d;else delete seanceState.distEdits[id];renderSeance();}
+    function blockStatsHtml(blocks,names){
+        const metrics=blocks.map(b=>{const t=b.map(r=>r.dur),m=sMean(t),d=b.reduce((a,r)=>a+r.dist,0),sum=t.reduce((a,v)=>a+v,0);return {n:b.length,d,sum,m,pace:d>0?sum*1000/d:null,sd:Math.sqrt(sMean(t.map(v=>(v-m)**2))),best:Math.min(...t),worst:Math.max(...t),hr:wMean(b,'hr'),max:sMean(b.map(r=>r.hrMax))===null?null:Math.max(...b.map(r=>r.hrMax).filter(Number.isFinite)),w:wMean(b,'watts'),cad:wMean(b,'spm'),step:wMean(b,'step'),vo:wMean(b,'vo'),gct:wMean(b,'gct'),vr:wMean(b.map(r=>({...r,vr:r.step>0&&Number.isFinite(r.vo)?r.vo/r.step/10:null})),'vr'),rec:sMean(b.map(r=>r.hrRec)),pct:d>0&&sum>0?sMean(b.map(r=>r.pct)):null};});
+        const defs=[['Répétitions','n',0],['Distance (m)','d',0],['Temps moyen (s)','m',2],['Meilleur (s)','best',2],['Moins bon (s)','worst',2],['Écart-type (s)','sd',2],['Allure /km','pace',0],['% VMA moyen','pct',1],['FC moyenne','hr',0],['FC maximale','max',0],['FC fin récup.','rec',0],['Puissance (W)','w',0],['Cadence','cad',1],['Foulée (m)','step',2],['Oscillation (mm)','vo',1],['Contact (ms)','gct',0],['Rapport vertical estimé (%)','vr',1]];
+        const charts=[['Allure moyenne (s/km)','pace'],['FC moyenne (bpm)','hr'],['Puissance moyenne (W)','w']].map(([label,k])=>{const max=Math.max(1,...metrics.map(m=>m[k]||0));return '<div class="space-y-1"><h4 class="text-xs font-bold">'+label+'</h4>'+metrics.map((m,i)=>'<div class="text-xs">'+esc(names[i])+' : '+(k==='pace'&&m[k]!=null?sPace(m[k]):sFmt(m[k]))+'</div><div class="bg-slate-800 rounded h-2"><div class="h-2 rounded" style="background:'+['#38bdf8','#f59e0b','#a78bfa','#34d399'][i%4]+';width:'+((m[k]||0)/max*100)+'%"></div></div>').join('')+'</div>';}).join('');
+        return '<h4 class="text-sm font-bold text-white">Bilan par bloc (toutes distances)</h4><div class="overflow-x-auto"><table class="w-full text-xs whitespace-nowrap"><tr><th></th>'+names.map(n=>'<th class="p-2">'+esc(n)+'</th>').join('')+'</tr>'+defs.map(([label,k,dec])=>'<tr class="border-t border-slate-800"><td class="p-2">'+label+'</td>'+metrics.map(m=>'<td class="p-2 text-right">'+(k==='pace'&&m[k]!=null?sPace(m[k]):sFmt(m[k],dec))+'</td>').join('')+'</tr>').join('')+'</table></div><p class="text-xs text-slate-400">Temps et régularité à comparer sur distances identiques ; allure calculée sur distance totale / temps total. Rapport vertical estimé à partir de la foulée et de l’oscillation.</p>'+charts;
     }

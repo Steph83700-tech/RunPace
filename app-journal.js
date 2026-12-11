@@ -44,9 +44,9 @@
         return {
             id: String(cur.start) + '-' + cur.rows.length, ts: (cur.start + FIT_EPOCH) * 1000, label, dist: cur.dist, dtxt: cur.dtxt, grp: cur.grp, compound: cur.compound, continuous: cur.continuous, vma: profile.vma,
             added: Date.now(), n: cur.rows.length, fileName: seanceState.fileName, m: jMeans(cur.rows), blocks: cur.blocks.map(jMeans),
-            bs: cur.blocks.map(b => b.length),
+            bs: cur.blocks.map(b => b.length), blockNames: cur.blockNames || null,
             course: cur.course || null,
-            reps: cur.rows.map(r => ({ n: r.n, dist: r.dist, asc: r.asc, desc: r.desc, dur: r.dur, speed: r.speed, pct: r.pct, hrEnd: r.hrEnd, hrMax: r.hrMax, hrRec: r.hrRec, drop: r.drop, spm: r.spm, step: r.step, watts: r.watts, vo: r.vo, gct: r.gct })),
+            reps: cur.rows.map(r => ({ n: r.n, lapId:r.lapId, gpsDist:r.gpsDist, hr:r.hr, recDur:r.recDur, dist: r.dist, asc: r.asc, desc: r.desc, dur: r.dur, speed: r.speed, pct: r.pct, hrEnd: r.hrEnd, hrMax: r.hrMax, hrRec: r.hrRec, drop: r.drop, spm: r.spm, step: r.step, watts: r.watts, vo: r.vo, gct: r.gct })),
             vertical: cur.vertical || [], lapEdits: cur.lapEdits || {}, reading: cur.reading, synth: cur.synth
         };
     }
@@ -116,7 +116,7 @@
         sizes.forEach((sz, bi) => {
             const part = reps.slice(ridx, ridx + sz);
             groups.push(part);
-            if (sizes.length > 1) rows += `<tr class="bg-slate-800/60"><td colspan="14" class="px-2 py-1 text-[11px] font-bold text-sky-300">${grp} ${bi + 1}</td></tr>`;
+            if (sizes.length > 1) rows += `<tr class="bg-slate-800/60"><td colspan="14" class="px-2 py-1 text-[11px] font-bold text-sky-300">${esc(e.blockNames?.[bi] || grp + " " + (bi + 1))}</td></tr>`;
             part.forEach(r => {
                 rows += `<tr class="border-t border-slate-800"><td class="px-2 py-1 text-slate-400">${r.n}</td><td class="px-2 py-1 font-mono">${r.dist || '–'}</td>` +
                     `<td class="px-2 py-1 font-mono font-bold text-white">${sTime(r.dur)}</td>` + td(r.speed, 1) + td(r.pct, 0, '%') + td(r.hrEnd, 0) + td(r.hrMax, 0) + td(r.hrRec, 0) +
@@ -131,7 +131,8 @@
             `<p class="text-xs text-slate-300 leading-relaxed">${esc(e.synth || '')}</p>` +
             `<ul class="space-y-1 text-xs text-slate-300 list-disc pl-4">${(e.reading || []).map(t => '<li>' + esc(t) + '</li>').join('')}</ul>` +
             (e.course && e.course.terrain ? `<h4 class="text-xs font-bold text-white">Relief</h4><div class="overflow-x-auto"><table class="w-full text-xs">${terrainHtml(e.course)}</table></div>` : '') +
-            (reps.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">${buildCmpHtml(reps, groups, grp, e.continuous)}</table></div>` : '') +
+            (reps.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">${buildCmpHtml(reps, groups, grp, e.continuous, e.blockNames)}</table></div>` : '') +
+            (e.blockNames && reps.length ? blockStatsHtml(groups,e.blockNames) : "") +
             `<div class="overflow-x-auto -mx-1"><table class="w-full text-xs text-slate-200 whitespace-nowrap"><thead><tr class="text-slate-400 text-[11px]">${heads.map(h => `<th class="px-2 py-1 text-left font-semibold">${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` +
             `<button type="button" onclick="jCopy('${e.id}')" class="text-xs text-slate-100 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mr-2">Copier pour l'IA</button><button type="button" onclick="jDelete('${e.id}')" class="text-xs text-rose-300 border border-rose-900 rounded-lg px-3 py-2">Supprimer cette séance</button><p id="j-copy-msg" class="text-xs text-emerald-400"></p>`;
         jShow('detail');
@@ -311,6 +312,7 @@
         }
         const f = (v, d) => (v === null || v === undefined) ? '-' : Number(v).toFixed(d);
         const nb = (e.blocks || []).length;
+        if(e.blockNames) L.push('Blocs : '+e.blockNames.map((n,i)=>n+' ('+e.bs[i]+' répétitions)').join(' / '));
         if (!e.compound) {
         L.push('Moyennes (séance' + (nb > 1 ? ', ' + e.blocks.map((_, i) => 'bloc ' + (i + 1)).join(', ') : '') + ') :');
         J_METRICS.forEach(([k, l, d]) => { if (e.m[k] != null) L.push(`${l} : ${f(e.m[k], d)}` + (nb > 1 ? ' | ' + e.blocks.map(b => f(b[k], d)).join(' | ') : '')); });
