@@ -100,6 +100,7 @@
                 `<h3 class="text-base font-bold text-white">${esc(e.label)}</h3><p class="text-xs text-slate-400">${jDate(e.ts, true)}${e.minutes ? ' · ' + e.minutes + ' min' : ''}${e.rpe ? ' · intensité ressentie ' + e.rpe + '/10' : ''}</p>` +
                 `<p class="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">${esc(e.synth || 'Pas de commentaire.')}</p>` +
                 `<button type="button" onclick="jCopy('${e.id}')" class="text-xs text-slate-100 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mr-2">Copier pour l'IA</button><button type="button" onclick="jDelete('${e.id}')" class="text-xs text-rose-300 border border-rose-900 rounded-lg px-3 py-2">Supprimer cette séance</button><p id="j-copy-msg" class="text-xs text-emerald-400"></p>`;
+            jAttachEdit(e);
             jShow('detail');
             return;
         }
@@ -128,13 +129,14 @@
         const heads = ['#', 'm', 'Temps', 'km/h', '%VMA', 'FC fin', 'FC max', 'FC récup', 'Cad.', 'Foulée m', 'W', 'Osc. mm', 'Contact ms', 'D+/D−'];
         document.getElementById('j-detail-body').innerHTML =
             `<h3 class="text-base font-bold text-white">${esc(e.label)}</h3><p class="text-xs text-slate-400">${jDate(e.ts, true)} · ${esc(e.dtxt || (e.n + ' répétitions de ' + e.dist + ' m'))} · VMA ${Number(e.vma).toFixed(1)} km/h</p>` +
-            `<p class="text-xs text-slate-300 leading-relaxed">${esc(e.synth || '')}</p>` +
+            `<p class="text-xs text-slate-300 leading-relaxed">${esc(e.synth || '')}</p><p class="text-xs text-slate-300 whitespace-pre-wrap">${esc(e.type || '')}${e.notes ? ' — '+esc(e.notes) : ''}</p>${e.blockTargets ? `<p class="text-xs text-slate-300">${e.blockTargets.map((t,i)=>esc((e.blockNames?.[i]||'Bloc '+(i+1))+': '+(t||'—'))).join(' · ')}</p>` : ''}` +
             `<ul class="space-y-1 text-xs text-slate-300 list-disc pl-4">${(e.reading || []).map(t => '<li>' + esc(t) + '</li>').join('')}</ul>` +
             (e.course && e.course.terrain ? `<h4 class="text-xs font-bold text-white">Relief</h4><div class="overflow-x-auto"><table class="w-full text-xs">${terrainHtml(e.course)}</table></div>` : '') +
             (reps.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">${buildCmpHtml(reps, groups, grp, e.continuous, e.blockNames)}</table></div>` : '') +
             (e.blockNames && reps.length ? blockStatsHtml(groups,e.blockNames) : "") +
             `<div class="overflow-x-auto -mx-1"><table class="w-full text-xs text-slate-200 whitespace-nowrap"><thead><tr class="text-slate-400 text-[11px]">${heads.map(h => `<th class="px-2 py-1 text-left font-semibold">${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>` +
             `<button type="button" onclick="jCopy('${e.id}')" class="text-xs text-slate-100 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mr-2">Copier pour l'IA</button><button type="button" onclick="jDelete('${e.id}')" class="text-xs text-rose-300 border border-rose-900 rounded-lg px-3 py-2">Supprimer cette séance</button><p id="j-copy-msg" class="text-xs text-emerald-400"></p>`;
+        jAttachEdit(e);
         jShow('detail');
     }
 
@@ -301,6 +303,10 @@
         L.push(`Séance ${e.label} du ${jDate(e.ts, true)} — ${e.dtxt || (e.n + ' répétitions de ' + e.dist + ' m')} (vitesses calculées sur la distance de chaque tour et son temps).`);
         L.push(`Profil : VMA ${Number(e.vma).toFixed(1)} km/h, FC repos ${profile.fcRepos}, FC max ${profile.fcMax}.`);
         if (e.synth) L.push('Synthèse : ' + e.synth);
+        if (e.notes) L.push('Commentaire : ' + e.notes);
+        if (e.type) L.push('Type : ' + e.type);
+        if (e.blockTargets) L.push('Objectifs des blocs : ' + e.blockTargets.map((t,i)=> (e.blockNames?.[i] || 'Bloc '+(i+1))+': '+(t||'non renseigné')).join(' / '));
+
         (e.reading || []).forEach(t => L.push('- ' + t));
         if (e.course) {
             const c = e.course;
@@ -333,3 +339,46 @@
     }
     function jCopy(id) { const e = jLoad().find(x => x.id === id); if (e) copyText(entryText(e), document.getElementById('j-copy-msg')); }
     function copyCurrentForAi() { const e = buildEntry(); if (e) copyText(entryText(e), document.getElementById('seance-share-msg')); }
+
+// V13.2 — édition transactionnelle des données effectivement archivées.
+let jDraft = null;
+function jAttachEdit(e) {
+    const b = document.createElement('button'); b.type='button'; b.className='w-full text-sm font-bold text-sky-300 border border-sky-700 rounded-lg p-3'; b.textContent='Modifier la séance'; b.onclick=()=>jEditOpen(e.id); document.getElementById('j-detail-body').prepend(b);
+}
+function jEditOpen(id) {
+    const e=jLoad().find(x=>x.id===id); if(!e)return;
+    const n=(e.reps||[]).length, sizes=e.bs || ((e.blocks||[]).length>1 && n%e.blocks.length===0 ? e.blocks.map(()=>n/e.blocks.length):[n]);
+    const valid=sizes.every(x=>Number.isInteger(x)&&x>0)&&sizes.reduce((a,b)=>a+b,0)===n;
+    jDraft={entry:e, label:e.label, type:e.type||'', notes:e.manual?(e.synth||''):(e.notes||''), distances:(e.reps||[]).map(r=>r.dist||e.dist||0), groups:n?(valid?sizes:[n]).map((v,i)=>({n:v,name:e.blockNames?.[i]||'Bloc '+(i+1),target:e.blockTargets?.[i]||''})):[]};
+    jEditDraw();
+}
+function jEditDraw(){
+    const d=jDraft,e=d.entry, el=document.getElementById('j-detail-body');
+    const field=(label,value,handler)=>`<label class="block text-xs text-slate-300">${label}<input class="block w-full bg-slate-950 border border-slate-700 rounded p-2 text-white" value="${esc(value)}" oninput="${handler}"></label>`;
+    el.innerHTML='<h3 class="font-bold text-white">Modifier la séance</h3>'+field('Nom',d.label,'jDraft.label=this.value')+field('Type',d.type,'jDraft.type=this.value')+`<label class="block text-xs">Commentaire<textarea class="block w-full bg-slate-950 border border-slate-700 rounded p-2" oninput="jDraft.notes=this.value">${esc(d.notes)}</textarea></label>`+
+    (d.groups.length?'<h4 class="font-bold">Blocs de répétitions</h4>'+d.groups.map((g,i)=>`<div class="border border-slate-700 rounded p-2 space-y-2">${field('Nom du bloc',g.name,`jDraft.groups[${i}].name=this.value`)}${field('Nombre de répétitions',g.n,`jDraft.groups[${i}].n=Number(this.value);jEditCount()`)}${field('Objectif (texte libre)',g.target,`jDraft.groups[${i}].target=this.value`)}<button type="button" class="text-rose-300 text-xs" onclick="jDraft.groups.splice(${i},1);jEditDraw()">Retirer ce bloc</button></div>`).join(''):'')+
+    (d.distances.length?`<button type="button" class="text-sky-300" onclick="jDraft.groups.push({n:1,name:'Bloc '+(jDraft.groups.length+1),target:''});jEditDraw()">+ Ajouter un bloc</button><p id="j-edit-count" class="text-xs"></p><details><summary class="text-sky-300">Corriger les distances individuelles</summary>${d.distances.map((v,i)=>field('Rép. '+(i+1)+' (m)'+(Number.isFinite(e.reps[i].gpsDist)?' · GPS '+e.reps[i].gpsDist.toFixed(1)+' m':''),v,`jDraft.distances[${i}]=Number(this.value)`)).join('')}</details><p class="text-xs text-slate-400">Les LAP non archivés ne peuvent pas être reclassés ici. Réimporte le FIT pour modifier leur classification.</p>`:'')+
+    '<p id="j-edit-msg" class="text-xs text-rose-300"></p><button type="button" class="bg-sky-600 rounded p-3 w-full font-bold" onclick="jEditSave()">Enregistrer les modifications</button><button type="button" class="text-slate-300 p-2" onclick="jEditCancel()">Annuler</button>'; jEditCount();
+}
+function jEditCount(){const el=document.getElementById('j-edit-count');if(el)el.textContent=jDraft.groups.reduce((a,g)=>a+g.n,0)+' / '+jDraft.distances.length+' répétitions affectées';}
+function jEditCancel(){const id=jDraft.entry.id;jDraft=null;jOpen(id);}
+function jEditedEntry(d){
+    const e=JSON.parse(JSON.stringify(d.entry));
+    if(!d.label.trim())throw Error('Nom obligatoire.');
+    e.label=d.label.trim();e.type=d.type.trim();e.notes=d.notes.trim();
+    if(e.manual){e.synth=e.notes;return e;}
+    const n=(e.reps||[]).length;
+    if(!n)return e;
+    if(!d.groups.length||!d.groups.every(g=>Number.isInteger(g.n)&&g.n>0)||d.groups.reduce((a,g)=>a+g.n,0)!==n)throw Error('Affecte exactement '+n+' répétitions.');
+    if(d.distances.length!==n||!d.distances.every(v=>Number.isFinite(v)&&v>0))throw Error('Distances positives requises.');
+    const changed=d.distances.some((v,i)=>v!==(e.reps[i].dist||e.dist));
+    if(changed&&!(Number(e.vma)>0))throw Error('VMA historique manquante : réimporte le FIT.');
+    e.reps=e.reps.map((r,i)=>{const dist=d.distances[i],old=r.dist||e.dist;if(dist===old)return r;if(!(r.dur>0))throw Error('Temps de répétition manquant.');return {...r,originalDist:r.originalDist??old,dist,...repMetrics(r,dist,Number(e.vma))};});
+    let offset=0;const blocks=d.groups.map(g=>{const b=e.reps.slice(offset,offset+g.n);offset+=g.n;return b;});
+    e.bs=d.groups.map(g=>g.n);e.blockNames=d.groups.map((g,i)=>g.name.trim()||'Bloc '+(i+1));e.blockTargets=d.groups.map(g=>g.target.trim());e.grp='Bloc';e.compound=false;e.m=jMeans(e.reps);e.blocks=blocks.map(jMeans);e.dist=distList(e.reps).length===1?e.reps[0].dist:0;e.dtxt=distText(e.reps);e.journalEdited=true;
+    e.synth='Séance du '+jDate(e.ts,true)+' : '+e.dtxt+' · '+blocks.length+' bloc(s).';
+    e.reading=blocks.map((b,i)=>{const t=b.reduce((a,r)=>a+r.dur,0),m=b.reduce((a,r)=>a+r.dist,0);return e.blockNames[i]+' : '+distText(b)+' ; temps moyen '+sTime(sMean(b.map(r=>r.dur)))+' ; allure '+sPace(t*1000/m)+'/km ; FC fin '+sFmt(sMean(b.map(r=>r.hrEnd)))+' bpm.';});
+    if(e.vertical?.length)e.reading.push(...e.vertical.map(verticalLine));
+    return e;
+}
+function jEditSave(){const msg=document.getElementById('j-edit-msg');try{const e=jEditedEntry(jDraft),all=jLoad(),i=all.findIndex(x=>x.id===e.id);if(i<0)throw Error('Séance introuvable.');all[i]=e;if(!jSave(all))throw Error('Stockage plein ou bloqué : aucune modification enregistrée.');jDraft=null;jOpen(e.id);}catch(err){msg.textContent=err.message;}}
